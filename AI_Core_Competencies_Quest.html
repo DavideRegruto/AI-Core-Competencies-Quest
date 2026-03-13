@@ -1,0 +1,2085 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>AI QUEST – IL VIDEOGIOCO</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --cyan: #00ffff;
+    --magenta: #ff00ff;
+    --yellow: #ffff00;
+    --green: #00ff44;
+    --red: #ff2244;
+    --orange: #ff8800;
+    --dark: #050510;
+    --darker: #020208;
+    --purple: #6600cc;
+    --mid: #0a0a2a;
+    --blue: #0066ff;
+    --lblue: #00aaff;
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: var(--darker);
+    color: var(--cyan);
+    font-family: 'Press Start 2P', monospace;
+  }
+
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  canvas { display: none; }
+
+  /* SCANLINE OVERLAY */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.15) 2px,
+      rgba(0,0,0,0.15) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* CRT GLOW */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: radial-gradient(ellipse at center, rgba(0,40,80,0.3) 0%, rgba(0,0,0,0.8) 100%);
+    pointer-events: none;
+    z-index: 9998;
+  }
+
+  /* TOP-RIGHT FIXED BUTTONS */
+  #top-right-btns { position:fixed; top:8px; right:10px; z-index:10000; display:flex; gap:6px; align-items:center; }
+  #fs-btn, #restart-global-btn {
+    background: rgba(0,0,30,0.85);
+    font-family: 'Press Start 2P', monospace;
+    font-size: 8px;
+    padding: 5px 8px;
+    cursor: pointer;
+    opacity: 0.7;
+    transition: all 0.2s;
+  }
+  #fs-btn { border: 1px solid var(--purple); color: var(--cyan); }
+  #fs-btn:hover { opacity: 1; border-color: var(--cyan); }
+  #restart-global-btn { border: 1px solid var(--orange); color: var(--orange); }
+  #restart-global-btn:hover { opacity: 1; border-color: var(--yellow); color: var(--yellow); box-shadow: 0 0 10px var(--orange); }
+
+  /* RESTART CONFIRM OVERLAY */
+  #restart-confirm { display:none; position:fixed; inset:0; z-index:20000; background:rgba(0,0,0,0.82); align-items:center; justify-content:center; }
+  #restart-confirm.show { display:flex; }
+  #restart-confirm-box { background:#020208; border:3px solid var(--orange); box-shadow:0 0 40px var(--orange); padding:clamp(16px,3vh,30px) clamp(18px,3vw,36px); text-align:center; max-width:min(440px,90vw); display:flex; flex-direction:column; gap:clamp(8px,1.5vh,16px); }
+  #restart-confirm-box .rc-title { font-size:clamp(10px,2vh,16px); color:var(--orange); text-shadow:0 0 14px var(--orange); }
+  #restart-confirm-box .rc-sub { font-size:clamp(7px,1.1vh,9px); color:#aaa; line-height:2; }
+  #restart-confirm-box .rc-score { font-size:clamp(8px,1.4vh,11px); color:var(--yellow); }
+  .rc-btns { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
+  .rc-btn { font-family:'Press Start 2P',monospace; font-size:clamp(7px,1.1vh,9px); padding:clamp(7px,1.2vh,11px) 14px; cursor:pointer; border:2px solid; transition:all .15s; }
+  .rc-btn:hover { transform:scale(1.07); }
+  .rc-btn.yes { background:rgba(60,0,0,0.9); border-color:var(--red); color:var(--red); }
+  .rc-btn.yes:hover { box-shadow:0 0 14px var(--red); }
+  .rc-btn.no  { background:rgba(0,20,60,0.9); border-color:var(--cyan); color:var(--cyan); }
+  .rc-btn.no:hover  { box-shadow:0 0 14px var(--cyan); }
+
+  /* MUTE BUTTON */
+  #mute-btn { position:fixed; top:8px; left:10px; z-index:10000; background:rgba(0,0,30,0.85); border:1px solid #444; color:#777; font-family:'Press Start 2P',monospace; font-size:8px; padding:5px 8px; cursor:pointer; opacity:0.7; transition:all .2s; }
+  #mute-btn:hover { opacity:1; border-color:var(--cyan); color:var(--cyan); }
+
+  #game-container {
+    width: min(900px, 98vw);
+    height: 100dvh;
+    max-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* ---- SCREENS ---- */
+  .screen {
+    display: none;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  .screen.active {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* TITLE SCREEN */
+  #title-screen {
+    text-align: center;
+    padding: clamp(4px, 1vh, 14px) 10px;
+    justify-content: center;
+    align-items: center;
+    gap: clamp(2px, 0.8vh, 10px);
+  }
+
+  .big-title {
+    font-size: clamp(14px, 3.5vh, 38px);
+    color: var(--cyan);
+    text-shadow: 0 0 20px var(--cyan), 0 0 40px var(--cyan), 4px 4px 0 var(--purple);
+    animation: titlePulse 1.5s ease-in-out infinite alternate;
+    line-height: 1.3;
+  }
+  .subtitle {
+    font-size: clamp(6px, 1.2vh, 11px);
+    color: var(--magenta);
+    text-shadow: 0 0 10px var(--magenta);
+    letter-spacing: 2px;
+  }
+
+  @keyframes titlePulse {
+    from { text-shadow: 0 0 20px var(--cyan), 0 0 40px var(--cyan), 4px 4px 0 var(--purple); }
+    to   { text-shadow: 0 0 40px var(--cyan), 0 0 80px var(--cyan), 4px 4px 0 #ff00ff; }
+  }
+
+  .pixel-bot {
+    font-size: clamp(28px, 5vh, 52px);
+    animation: botFloat 2s ease-in-out infinite;
+    display: block;
+    line-height: 1;
+  }
+  @keyframes botFloat {
+    0%,100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+
+  .menu-box {
+    border: 3px solid var(--cyan);
+    box-shadow: 0 0 20px var(--cyan), inset 0 0 20px rgba(0,255,255,0.05);
+    padding: clamp(8px, 1.5vh, 18px) clamp(10px, 2vw, 20px);
+    width: 100%;
+    max-width: 640px;
+    background: rgba(0,10,30,0.9);
+    flex-shrink: 0;
+  }
+
+  .menu-title {
+    font-size: clamp(7px, 1.4vh, 12px);
+    color: var(--yellow);
+    margin-bottom: clamp(6px, 1vh, 12px);
+    text-shadow: 0 0 8px var(--yellow);
+  }
+
+  .level-select {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: clamp(4px, 0.8vh, 8px);
+  }
+
+  .level-btn {
+    background: var(--mid);
+    border: 2px solid var(--purple);
+    color: var(--cyan);
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(6px, 1vh, 9px);
+    padding: clamp(4px, 0.8vh, 8px) 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-shadow: 0 0 6px var(--cyan);
+    line-height: 1.6;
+  }
+  .level-btn:hover, .level-btn.selected {
+    background: var(--purple);
+    border-color: var(--cyan);
+    box-shadow: 0 0 15px var(--cyan);
+    transform: scale(1.04);
+    color: var(--yellow);
+  }
+  .level-num {
+    font-size: clamp(12px, 2.2vh, 20px);
+    display: block;
+    margin-bottom: 3px;
+    color: var(--yellow);
+  }
+
+  .start-btn {
+    background: linear-gradient(135deg, var(--purple), #ff00aa);
+    border: 3px solid var(--cyan);
+    color: var(--yellow);
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(9px, 1.6vh, 14px);
+    padding: clamp(8px, 1.2vh, 14px) 24px;
+    cursor: pointer;
+    margin-top: clamp(6px, 1vh, 14px);
+    animation: blinkBtn 1s step-end infinite;
+    box-shadow: 0 0 25px var(--magenta);
+    transition: transform 0.1s;
+  }
+  .start-btn:hover { transform: scale(1.08); box-shadow: 0 0 40px var(--magenta); }
+  @keyframes blinkBtn {
+    0%,49% { opacity: 1; }
+    50%,100% { opacity: 0.5; }
+  }
+
+  .high-score-bar {
+    font-size: clamp(6px, 1vh, 8px);
+    color: var(--orange);
+    text-shadow: 0 0 8px var(--orange);
+    letter-spacing: 2px;
+  }
+
+  /* ---- GAME SCREEN ---- */
+  #game-screen {
+    padding: clamp(4px, 0.8vh, 10px) clamp(6px, 1vw, 12px);
+    gap: clamp(3px, 0.6vh, 8px);
+    overflow: hidden;
+  }
+
+  .hud {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(0,5,20,0.95);
+    border: 2px solid var(--cyan);
+    box-shadow: 0 0 15px var(--cyan);
+    padding: clamp(4px, 0.7vh, 8px) 14px;
+    font-size: clamp(6px, 1vh, 9px);
+    flex-shrink: 0;
+  }
+  .hud-item { text-align: center; }
+  .hud-label { color: var(--magenta); font-size: clamp(5px, 0.9vh, 7px); display: block; margin-bottom: 2px; }
+  .hud-value { color: var(--yellow); font-size: clamp(8px, 1.5vh, 13px); text-shadow: 0 0 8px var(--yellow); }
+
+  /* QUESTION ARENA */
+  .arena {
+    background: rgba(0,5,25,0.97);
+    border: 3px solid var(--purple);
+    box-shadow: 0 0 30px var(--purple), inset 0 0 30px rgba(50,0,100,0.3);
+    padding: clamp(8px, 1.5vh, 18px);
+    position: relative;
+    overflow: hidden;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .arena::before {
+    content: '';
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,255,255,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,255,255,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    animation: gridMove 8s linear infinite;
+    pointer-events: none;
+  }
+  @keyframes gridMove {
+    from { background-position: 0 0; }
+    to { background-position: 40px 40px; }
+  }
+
+  .question-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: clamp(6px, 1vh, 12px);
+    position: relative; z-index: 2;
+    flex-shrink: 0;
+  }
+
+  .topic-badge {
+    background: var(--purple);
+    border: 2px solid var(--magenta);
+    color: var(--yellow);
+    font-size: clamp(6px, 1vh, 8px);
+    padding: 4px 8px;
+    text-shadow: 0 0 6px var(--yellow);
+    box-shadow: 0 0 12px var(--magenta);
+  }
+
+  .timer-display {
+    font-size: clamp(14px, 2.8vh, 26px);
+    color: var(--cyan);
+    text-shadow: 0 0 15px var(--cyan);
+    animation: timerGlow 1s ease-in-out infinite alternate;
+  }
+  @keyframes timerGlow {
+    from { color: var(--cyan); text-shadow: 0 0 15px var(--cyan); }
+    to { color: #fff; text-shadow: 0 0 30px var(--cyan); }
+  }
+  .timer-display.danger { color: var(--red) !important; text-shadow: 0 0 20px var(--red) !important; animation: timerDanger 0.3s step-end infinite; }
+  @keyframes timerDanger {
+    0%,49% { opacity: 1; }
+    50%,100% { opacity: 0.3; }
+  }
+
+  .question-text {
+    font-size: clamp(7px, 1.4vh, 11px);
+    color: #eee;
+    line-height: 1.9;
+    margin-bottom: clamp(6px, 1vh, 14px);
+    position: relative; z-index: 2;
+    text-shadow: 1px 1px 0 #000;
+    padding: clamp(6px, 1vh, 12px);
+    background: rgba(0,0,50,0.5);
+    border-left: 4px solid var(--cyan);
+    flex-shrink: 0;
+  }
+
+  .answers-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: clamp(4px, 0.8vh, 10px);
+    position: relative; z-index: 2;
+    flex-shrink: 0;
+  }
+
+  .answer-btn {
+    background: rgba(0,10,40,0.9);
+    border: 2px solid var(--purple);
+    color: var(--cyan);
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(6px, 1.1vh, 9px);
+    padding: clamp(6px, 1vh, 10px) 8px;
+    cursor: pointer;
+    text-align: left;
+    line-height: 1.6;
+    transition: all 0.1s;
+    position: relative;
+    overflow: hidden;
+  }
+  .answer-btn::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(135deg, transparent 50%, rgba(0,255,255,0.05) 50%);
+  }
+  .answer-btn:hover:not(:disabled) {
+    border-color: var(--cyan);
+    background: rgba(0,60,120,0.9);
+    box-shadow: 0 0 15px var(--cyan);
+    color: var(--yellow);
+    transform: translateX(4px);
+  }
+  .answer-btn.correct {
+    background: rgba(0,100,0,0.9) !important;
+    border-color: var(--green) !important;
+    color: var(--green) !important;
+    box-shadow: 0 0 25px var(--green) !important;
+    animation: correctPulse 0.4s ease-out;
+  }
+  .answer-btn.wrong {
+    background: rgba(100,0,0,0.9) !important;
+    border-color: var(--red) !important;
+    color: var(--red) !important;
+    box-shadow: 0 0 25px var(--red) !important;
+    animation: shake 0.4s ease-out;
+  }
+  @keyframes correctPulse {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.05); }
+    100% { transform: scale(1); }
+  }
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+  }
+
+  .answer-key {
+    display: inline-block;
+    background: var(--purple);
+    color: var(--yellow);
+    padding: 2px 5px;
+    margin-right: 5px;
+    font-size: clamp(7px, 1vh, 9px);
+  }
+
+  /* FEEDBACK PANEL */
+  .feedback-panel {
+    margin-top: clamp(5px, 0.8vh, 12px);
+    padding: clamp(6px, 1vh, 10px);
+    border: 2px solid;
+    font-size: clamp(6px, 1.1vh, 9px);
+    line-height: 1.7;
+    position: relative; z-index: 2;
+    display: none;
+    animation: fadeIn 0.3s;
+    flex-shrink: 0;
+  }
+  .feedback-panel.correct-fb {
+    border-color: var(--green);
+    background: rgba(0,80,0,0.5);
+    color: var(--green);
+    box-shadow: 0 0 15px var(--green);
+  }
+  .feedback-panel.wrong-fb {
+    border-color: var(--red);
+    background: rgba(80,0,0,0.5);
+    color: #ff6666;
+    box-shadow: 0 0 15px var(--red);
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .next-btn {
+    background: linear-gradient(135deg, #002244, var(--purple));
+    border: 2px solid var(--cyan);
+    color: var(--yellow);
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(7px, 1.3vh, 10px);
+    padding: clamp(6px, 1vh, 10px) 18px;
+    cursor: pointer;
+    margin-top: clamp(4px, 0.7vh, 8px);
+    box-shadow: 0 0 15px var(--cyan);
+    transition: all 0.15s;
+  }
+  .next-btn:hover { box-shadow: 0 0 30px var(--cyan); transform: scale(1.05); }
+  #next-area { position: relative; z-index: 10; flex-shrink: 0; }
+
+  /* COMBO */
+  .combo-display {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    font-size: 22px;
+    color: var(--yellow);
+    text-shadow: 0 0 15px var(--yellow);
+    animation: comboPop 0.5s ease-out forwards;
+    pointer-events: none;
+    z-index: 100;
+  }
+  @keyframes comboPop {
+    0% { transform: scale(0) rotate(-20deg); opacity: 1; }
+    60% { transform: scale(1.4) rotate(5deg); opacity: 1; }
+    100% { transform: scale(1) rotate(0deg); opacity: 0; }
+  }
+
+  /* FLOATING SCORE */
+  .float-score {
+    position: absolute;
+    font-size: clamp(12px, 2.5vw, 20px);
+    font-weight: bold;
+    pointer-events: none;
+    z-index: 100;
+    animation: floatUp 1s ease-out forwards;
+  }
+  @keyframes floatUp {
+    from { transform: translateY(0); opacity: 1; }
+    to { transform: translateY(-60px); opacity: 0; }
+  }
+
+  /* LEVEL COMPLETE */
+  #level-complete {
+    text-align: center;
+    padding: clamp(8px,1.5vh,20px) clamp(10px,2vw,20px);
+    justify-content: center;
+    align-items: center;
+    gap: clamp(4px,0.8vh,12px);
+    overflow: hidden;
+  }
+  .level-complete-title {
+    font-size: clamp(12px, 2.8vh, 28px);
+    color: var(--yellow);
+    text-shadow: 0 0 30px var(--yellow), 0 0 60px var(--orange);
+    animation: winPulse 0.8s ease-in-out infinite alternate;
+    flex-shrink: 0;
+  }
+  @keyframes winPulse {
+    from { transform: scale(1); }
+    to { transform: scale(1.04); }
+  }
+
+  .star-row { font-size: clamp(18px, 4vh, 36px); letter-spacing: 10px; flex-shrink: 0; }
+  .score-reveal {
+    border: 3px solid var(--cyan);
+    background: rgba(0,10,40,0.95);
+    padding: clamp(8px,1.5vh,16px) clamp(10px,2vw,20px);
+    width: 100%; max-width: 500px;
+    box-shadow: 0 0 25px var(--cyan);
+    flex-shrink: 0;
+  }
+  .score-line {
+    display: flex;
+    justify-content: space-between;
+    font-size: clamp(6px, 1.1vh, 9px);
+    margin: clamp(3px,0.6vh,7px) 0;
+    color: #ccc;
+    border-bottom: 1px dashed #333;
+    padding-bottom: clamp(3px,0.5vh,6px);
+  }
+  .score-line.total { color: var(--yellow); font-size: clamp(9px, 1.6vh, 13px); border: none; }
+
+  #lc-fact {
+    font-size: clamp(6px,1vh,8px);
+    color: #aaa;
+    width: 100%; max-width: 500px;
+    line-height: 1.8;
+    text-align: left;
+    padding: clamp(6px,1vh,10px);
+    border: 1px solid #333;
+    background: rgba(0,0,20,0.8);
+    flex-shrink: 0;
+  }
+
+  .btn-row { display:flex; gap:10px; flex-shrink:0; flex-wrap:wrap; justify-content:center; }
+
+  /* GAME OVER */
+  #game-over {
+    text-align: center;
+    padding: clamp(8px,2vh,30px) 20px;
+    justify-content: center;
+    align-items: center;
+    gap: clamp(6px,1.2vh,18px);
+  }
+  .game-over-title {
+    font-size: clamp(18px, 4vh, 40px);
+    color: var(--red);
+    text-shadow: 0 0 30px var(--red);
+    animation: gameOverFlash 0.5s step-end infinite;
+    flex-shrink: 0;
+  }
+  @keyframes gameOverFlash {
+    0%,49% { opacity: 1; }
+    50%,100% { opacity: 0.4; }
+  }
+
+  /* FINAL VICTORY */
+  #final-victory {
+    text-align: center;
+    padding: clamp(8px,1.5vh,20px);
+    justify-content: center;
+    align-items: center;
+    gap: clamp(4px,0.8vh,12px);
+  }
+  .victory-title {
+    font-size: clamp(12px, 2.6vh, 22px);
+    color: var(--yellow);
+    text-shadow: 0 0 30px var(--yellow);
+    animation: victoryRainbow 1s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes victoryRainbow {
+    0% { color: #ff0000; text-shadow: 0 0 30px #ff0000; }
+    20% { color: #ffff00; text-shadow: 0 0 30px #ffff00; }
+    40% { color: #00ff00; text-shadow: 0 0 30px #00ff00; }
+    60% { color: #00ffff; text-shadow: 0 0 30px #00ffff; }
+    80% { color: #ff00ff; text-shadow: 0 0 30px #ff00ff; }
+    100% { color: #ff0000; text-shadow: 0 0 30px #ff0000; }
+  }
+
+  .certificate-box {
+    border: 3px solid var(--yellow);
+    background: rgba(20,10,0,0.95);
+    padding: clamp(8px,1.5vh,16px) clamp(10px,2vw,20px);
+    width: 100%; max-width: 560px;
+    box-shadow: 0 0 30px var(--yellow);
+    flex-shrink: 0;
+  }
+  .cert-line {
+    font-size: clamp(6px, 1.1vh, 9px);
+    color: #ddd;
+    margin: clamp(3px,0.6vh,7px) 0;
+    line-height: 1.8;
+  }
+
+  /* PARTICLES */
+  #particles { position: fixed; inset: 0; pointer-events: none; z-index: 9997; }
+
+  /* PROGRESS */
+  .level-progress {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .progress-dot {
+    width: clamp(10px,1.5vh,16px); height: clamp(10px,1.5vh,16px);
+    border: 2px solid #444;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .progress-dot.done { background: var(--green); border-color: var(--green); box-shadow: 0 0 8px var(--green); }
+  .progress-dot.current { background: var(--yellow); border-color: var(--yellow); box-shadow: 0 0 8px var(--yellow); animation: dotBlink 0.7s step-end infinite; }
+  @keyframes dotBlink { 0%,49%{opacity:1} 50%,100%{opacity:0.3} }
+  .progress-dot.future { border-color: #333; }
+
+  /* BOSS INDICATOR */
+  .boss-label {
+    text-align: center;
+    font-size: clamp(7px, 1.3vh, 11px);
+    color: var(--red);
+    text-shadow: 0 0 10px var(--red);
+    animation: bossFlash 0.8s step-end infinite;
+    flex-shrink: 0;
+  }
+  @keyframes bossFlash { 0%,49%{opacity:1} 50%,100%{opacity:0.2} }
+
+  /* INSTRUCTION PANEL on title */
+  .instructions {
+    font-size: clamp(6px, 1vh, 8px);
+    color: #888;
+    line-height: 2;
+    flex-shrink: 0;
+  }
+  .instructions span { color: var(--cyan); }
+
+  /* DIFFICULTY */
+  .diff-select {
+    display: flex;
+    gap: clamp(4px,0.8vh,8px);
+    justify-content: center;
+  }
+  .diff-btn {
+    flex: 1;
+    background: var(--mid);
+    border: 2px solid #444;
+    color: #aaa;
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(6px, 1vh, 8px);
+    padding: clamp(5px,0.9vh,9px) 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+    line-height: 1.8;
+  }
+  .diff-btn:hover { transform: scale(1.04); }
+  .diff-btn.diff-easy        { border-color: var(--green); }
+  .diff-btn.diff-easy.selected   { background: rgba(0,80,0,0.7); color: var(--green); box-shadow: 0 0 14px var(--green); }
+  .diff-btn.diff-medium      { border-color: var(--yellow); }
+  .diff-btn.diff-medium.selected { background: rgba(80,80,0,0.7); color: var(--yellow); box-shadow: 0 0 14px var(--yellow); }
+  .diff-btn.diff-hard        { border-color: var(--red); }
+  .diff-btn.diff-hard.selected   { background: rgba(80,0,0,0.7); color: var(--red); box-shadow: 0 0 14px var(--red); }
+
+  .diff-badge {
+    font-size: clamp(12px,2.2vh,18px);
+    display: block;
+    margin-bottom: 3px;
+  }
+
+  /* ── RECAP SCREEN ── */
+  #recap-screen { padding:clamp(4px,0.8vh,10px) clamp(6px,1vw,14px); gap:clamp(3px,0.5vh,7px); }
+  .recap-header { text-align:center; flex-shrink:0; }
+  .recap-title { font-size:clamp(10px,2vh,18px); color:var(--yellow); text-shadow:0 0 14px var(--yellow); }
+  .recap-stats { display:flex; gap:clamp(6px,1.2vw,16px); justify-content:center; font-size:clamp(7px,1.1vh,9px); flex-shrink:0; flex-wrap:wrap; }
+  .recap-stat { background:rgba(0,10,40,0.9); border:2px solid var(--purple); padding:clamp(4px,0.8vh,8px) clamp(8px,1.5vw,14px); text-align:center; }
+  .recap-stat-val { font-size:clamp(14px,2.8vh,24px); display:block; }
+  .recap-stat-val.green { color:var(--green); text-shadow:0 0 8px var(--green); }
+  .recap-stat-val.red   { color:var(--red);   text-shadow:0 0 8px var(--red); }
+  .recap-stat-val.yellow{ color:var(--yellow);text-shadow:0 0 8px var(--yellow); }
+
+  .recap-list { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:clamp(4px,0.7vh,8px); padding-right:4px; }
+  .recap-item { border:2px solid; padding:clamp(5px,0.9vh,10px) clamp(7px,1.2vw,12px); font-size:clamp(6px,1vh,8px); flex-shrink:0; }
+  .recap-item.ri-ok   { border-color:var(--green); background:rgba(0,50,0,0.55); }
+  .recap-item.ri-bad  { border-color:var(--red);   background:rgba(60,0,0,0.55); }
+  .recap-item.ri-skip { border-color:#555;         background:rgba(20,20,20,0.6); }
+  .recap-item-q  { color:#eee; margin-bottom:4px; line-height:1.6; }
+  .recap-item-ans{ display:flex; gap:10px; flex-wrap:wrap; margin:3px 0; font-size:clamp(6px,0.95vh,7px); }
+  .ri-given  { color:var(--orange); }
+  .ri-right  { color:var(--green); }
+  .recap-item-exp{ color:#aaa; line-height:1.7; margin-top:4px; border-top:1px dashed #333; padding-top:4px; }
+  .recap-badge { display:inline-block; padding:2px 6px; margin-right:5px; font-size:clamp(6px,0.9vh,7px); }
+  .rb-ok   { background:var(--green); color:#000; }
+  .rb-bad  { background:var(--red);   color:#fff; }
+  .rb-skip { background:#555;         color:#ccc; }
+
+  .recap-level-hdr { font-size:clamp(7px,1.1vh,9px); color:var(--cyan); border-bottom:2px solid var(--purple); padding-bottom:4px; margin-top:4px; flex-shrink:0; }
+  .recap-btn-row { display:flex; gap:8px; flex-shrink:0; flex-wrap:wrap; justify-content:center; }
+  .pdf-btn { background:linear-gradient(135deg,#1a0044,#000033); border:2px solid var(--magenta); color:var(--magenta); font-family:'Press Start 2P',monospace; font-size:clamp(7px,1.1vh,9px); padding:clamp(6px,1vh,10px) 14px; cursor:pointer; box-shadow:0 0 10px var(--magenta); transition:all .15s; }
+  .pdf-btn:hover { box-shadow:0 0 22px var(--magenta); transform:scale(1.05); }
+
+  /* BOSS LEVEL BUTTON */
+  .level-btn.boss-btn { grid-column: 1 / -1; border-color: var(--red); color: var(--red); animation: bossFlash 1.2s step-end infinite; }
+  .level-btn.boss-btn:hover, .level-btn.boss-btn.selected { background: rgba(80,0,0,0.8); border-color: var(--red); box-shadow: 0 0 18px var(--red); color: var(--yellow); animation: none; }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: #000; }
+  ::-webkit-scrollbar-thumb { background: var(--purple); }
+</style>
+</head>
+<body>
+
+<button id="mute-btn" onclick="toggleMute()" title="Audio on/off">🔊 ON</button>
+<div id="top-right-btns">
+  <button id="restart-global-btn" onclick="askRestart()" title="Ricomincia da capo">↺ RESTART</button>
+  <button id="fs-btn" onclick="toggleFullscreen()" title="Schermo intero">⛶ FULL</button>
+</div>
+
+<!-- RESTART CONFIRM OVERLAY -->
+<div id="restart-confirm">
+  <div id="restart-confirm-box">
+    <div class="rc-title">⚠️ RESTART?</div>
+    <div class="rc-sub">Vuoi davvero ricominciare dall'inizio?<br>Perderai il punteggio attuale!</div>
+    <div class="rc-score">Punteggio: <span id="rc-score-val">0</span> PTS</div>
+    <div class="rc-btns">
+      <button class="rc-btn yes" onclick="confirmRestart()">💀 SÌ, RICOMINCIA</button>
+      <button class="rc-btn no"  onclick="closeRestart()">↩ ANNULLA</button>
+    </div>
+  </div>
+</div>
+
+<div id="particles"></div>
+
+<div id="game-container">
+
+  <!-- TITLE SCREEN -->
+  <div id="title-screen" class="screen active">
+    <div class="big-title">⚡ AI QUEST ⚡</div>
+    <div class="subtitle">INTELLIGENZA ARTIFICIALE – COMPETENZE DI BASE</div>
+    <span class="pixel-bot">🤖</span>
+    <div class="menu-box">
+      <div class="menu-title">▶ SCEGLI LA DIFFICOLTÀ</div>
+      <div class="diff-select">
+        <button class="diff-btn diff-easy selected" data-diff="easy" onclick="selectDiff('easy')">
+          <span class="diff-badge">🟢</span>FACILE<br><small style="color:#aaa;font-size:6px">60 sec per risposta</small>
+        </button>
+        <button class="diff-btn diff-medium" data-diff="medium" onclick="selectDiff('medium')">
+          <span class="diff-badge">🟡</span>MEDIA<br><small style="color:#aaa;font-size:6px">30 sec per risposta</small>
+        </button>
+        <button class="diff-btn diff-hard" data-diff="hard" onclick="selectDiff('hard')">
+          <span class="diff-badge">🔴</span>DIFFICILE<br><small style="color:#aaa;font-size:6px">15 sec per risposta</small>
+        </button>
+      </div>
+      <br>
+      <div class="menu-title">▶ SCEGLI IL LIVELLO DI INIZIO</div>
+      <div class="level-select" id="level-select">
+        <button class="level-btn selected" data-level="0" onclick="selectLevel(0)">
+          <span class="level-num">①</span>COS'È L'AI<br><small style="color:#aaa;font-size:7px">Definizioni & Storia</small>
+        </button>
+        <button class="level-btn" data-level="1" onclick="selectLevel(1)">
+          <span class="level-num">②</span>COME FUNZIONA<br><small style="color:#aaa;font-size:7px">LLM, Token & Transformer</small>
+        </button>
+        <button class="level-btn" data-level="2" onclick="selectLevel(2)">
+          <span class="level-num">③</span>PRO & CONTRO<br><small style="color:#aaa;font-size:7px">Vantaggi & Rischi</small>
+        </button>
+        <button class="level-btn" data-level="3" onclick="selectLevel(3)">
+          <span class="level-num">④</span>PRIVACY & ETICA<br><small style="color:#aaa;font-size:7px">GDPR & AI Act</small>
+        </button>
+        <button class="level-btn" data-level="4" onclick="selectLevel(4)">
+          <span class="level-num">⑤</span>PROMPT MASTERY<br><small style="color:#aaa;font-size:7px">Prompt Engineering</small>
+        </button>
+        <button class="level-btn" data-level="5" onclick="selectLevel(5)">
+          <span class="level-num">⑥</span>ChatGPT & GEMINI<br><small style="color:#aaa;font-size:7px">Modelli & Differenze</small>
+        </button>
+        <button class="level-btn boss-btn" data-level="6" onclick="selectLevel(6)">
+          <span class="level-num">⑦</span>💀 BOSS FINALE 💀<br><small style="color:#aaa;font-size:6px">Verifica completa su tutti i moduli!</small>
+        </button>
+      </div>
+      <br>
+      <button class="start-btn" onclick="startGame()">▶ GIOCA ORA ◀</button>
+    </div>
+    <div class="high-score-bar">
+      🏆 HIGHSCORE: <span id="high-score-display">0</span> PTS &nbsp;|&nbsp; 
+      INSERISCI GETTONE PER CONTINUARE
+    </div>
+    <div class="instructions">
+      <span>OBIETTIVO:</span> Rispondi correttamente → guadagna PUNTI<br>
+      <span>COMBO:</span> Risposte consecutive → MOLTIPLICATORE x2 x3 x4<br>
+      <span>VITE:</span> 3 errori = GAME OVER · <span>R</span> = restart rapido
+    </div>
+  </div>
+
+  <!-- GAME SCREEN -->
+  <div id="game-screen" class="screen">
+    <div class="hud">
+      <div class="hud-item">
+        <span class="hud-label">PUNTEGGIO</span>
+        <span class="hud-value" id="score-display">0</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">LIVELLO</span>
+        <span class="hud-value" id="level-display">1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">VITE</span>
+        <span class="hud-value" id="lives-display">❤️❤️❤️</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">COMBO</span>
+        <span class="hud-value" id="combo-display">x1</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">DIFFICOLTÀ</span>
+        <span class="hud-value" id="diff-display">🟢</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">DOMANDA</span>
+        <span class="hud-value" id="q-display">1/5</span>
+      </div>
+    </div>
+
+    <div id="boss-label" class="boss-label" style="display:none">⚠️ BOSS ROUND – SFIDA FINALE ⚠️</div>
+
+    <div class="level-progress" id="level-progress"></div>
+
+    <div class="arena">
+      <div class="question-header">
+        <div class="topic-badge" id="topic-badge">ARGOMENTO</div>
+        <div class="timer-display" id="timer-display">⏱ 15</div>
+      </div>
+      <div class="question-text" id="question-text">Loading...</div>
+      <div class="answers-grid" id="answers-grid"></div>
+      <div class="feedback-panel" id="feedback-panel"></div>
+      <div id="next-area"></div>
+    </div>
+  </div>
+
+  <!-- LEVEL COMPLETE -->
+  <div id="level-complete" class="screen">
+    <div class="level-complete-title" id="lc-title">LIVELLO COMPLETATO!</div>
+    <div class="star-row" id="star-row">⭐⭐⭐</div>
+    <div class="score-reveal">
+      <div class="score-line"><span>Risposte corrette:</span><span id="lc-correct">-</span></div>
+      <div class="score-line"><span>Combo max:</span><span id="lc-combo">-</span></div>
+      <div class="score-line"><span>Bonus tempo:</span><span id="lc-time">-</span></div>
+      <div class="score-line total"><span>TOTALE:</span><span id="lc-total">-</span></div>
+    </div>
+    <div id="lc-fact"></div>
+    <div class="btn-row">
+      <button class="start-btn" id="next-level-btn" onclick="nextLevel()">LIVELLO SUCCESSIVO ▶</button>
+      <button class="start-btn" style="background:linear-gradient(135deg,#220044,#000033);" onclick="restartLevel()">↺ RIGIOCA</button>
+      <button class="start-btn" style="background:linear-gradient(135deg,#220044,#440000);" onclick="goTitle()">↩ MENU</button>
+    </div>
+  </div>
+
+  <!-- GAME OVER -->
+  <div id="game-over" class="screen">
+    <div class="game-over-title">GAME OVER</div>
+    <span style="font-size:clamp(36px,6vh,56px)">💀</span>
+    <div style="font-size:clamp(7px,1.3vh,10px);color:#ccc;line-height:2;flex-shrink:0">
+      Le allucinazioni dell'AI ti hanno sconfitto!<br>
+      Studia meglio e riprova!
+    </div>
+    <div style="border:2px solid var(--red);padding:clamp(8px,1.5vh,14px);width:100%;max-width:380px;font-size:clamp(7px,1.2vh,10px);flex-shrink:0;text-align:center">
+      <div style="color:var(--orange)">PUNTEGGIO FINALE</div>
+      <div style="color:var(--yellow);font-size:clamp(16px,3.5vh,30px);margin:8px 0" id="go-score">0</div>
+      <div style="color:#666;font-size:clamp(6px,1vh,8px)">HIGHSCORE: <span id="go-hi">0</span></div>
+    </div>
+    <div class="btn-row">
+      <button class="start-btn" onclick="showRecap()">📋 RIEPILOGO</button>
+      <button class="start-btn" onclick="restartLevel()">↩ RIPROVA</button>
+      <button class="start-btn" style="background:linear-gradient(135deg,#220044,#000022);" onclick="goTitle()">MENU</button>
+    </div>
+  </div>
+
+  <!-- FINAL VICTORY -->
+  <div id="final-victory" class="screen">
+    <div class="victory-title">🏆 CONGRATULAZIONI! 🏆</div>
+    <div style="font-size:clamp(28px,5vh,46px);flex-shrink:0">🤖✨🎓</div>
+    <div class="certificate-box">
+      <div style="color:var(--yellow);font-size:clamp(8px,1.5vh,12px);text-align:center;margin-bottom:8px;text-shadow:0 0 10px var(--yellow)">
+        ★ CERTIFICATO DI COMPLETAMENTO ★
+      </div>
+      <div class="cert-line">Hai completato con successo il corso:<br>
+      <span style="color:var(--cyan)">INTELLIGENZA ARTIFICIALE – COMPETENZE DI BASE</span></div>
+      <div class="cert-line">✅ Cos'è l'AI e la sua storia</div>
+      <div class="cert-line">✅ Come funzionano LLM, Token e Transformer</div>
+      <div class="cert-line">✅ Pro, Contro e Allucinazioni</div>
+      <div class="cert-line">✅ Privacy, GDPR e AI Act</div>
+      <div class="cert-line">✅ Prompt Engineering</div>
+      <div class="cert-line">✅ ChatGPT & Gemini – Modelli e Differenze</div>
+      <div class="cert-line" style="margin-top:10px;color:var(--yellow)">
+        PUNTEGGIO TOTALE: <span id="final-score" style="font-size:1.3em">0</span> PTS
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="start-btn" onclick="showRecap()">📋 VEDI RIEPILOGO</button>
+      <button class="start-btn" style="background:linear-gradient(135deg,#003300,#000033);" onclick="goTitle()">▶ GIOCA ANCORA</button>
+    </div>
+  </div>
+
+  <!-- RECAP SCREEN -->
+  <div id="recap-screen" class="screen">
+    <div class="recap-header">
+      <div class="recap-title">📋 RIEPILOGO RISPOSTE</div>
+    </div>
+    <div class="recap-stats" id="recap-stats"></div>
+    <div class="recap-list" id="recap-list"></div>
+    <div class="recap-btn-row">
+      <button class="pdf-btn" onclick="downloadPDF()">⬇ SCARICA PDF</button>
+      <button class="start-btn" onclick="restartLevel()">↺ RIGIOCA</button>
+      <button class="start-btn" style="background:linear-gradient(135deg,#220044,#000033);" onclick="goTitle()">↩ MENU</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ─── DOMANDE PER LIVELLO ───────────────────────────────────────────────────
+
+const LEVELS = [
+  {
+    name: "COS'È L'AI",
+    topic: "DEFINIZIONI & STORIA",
+    color: "#00ffff",
+    emoji: "🧠",
+    fact: "💡 L'Intelligenza Artificiale è stata ufficialmente fondata come campo di ricerca alla conferenza di Dartmouth nel 1956. Il termine 'AI Winter' descrive i periodi di stagnazione dovuti alle aspettative non soddisfatte.",
+    questions: [
+      {
+        q: "Quale definizione descrive meglio l'Intelligenza Artificiale?",
+        a: ["Campo informatico per creare sistemi capaci di svolgere attività che richiederebbero intelligenza umana","Un robot fisico che imita i movimenti umani","Un database di risposta automatica","Un sistema di ricerca su internet"],
+        correct: 0,
+        exp: "✅ L'AI è definita da Russell & Norvig (2021) come il campo dell'informatica che crea sistemi capaci di compiere attività che, se svolte da esseri umani, richiederebbero intelligenza."
+      },
+      {
+        q: "Quando è stata fondata ufficialmente l'AI come disciplina accademica?",
+        a: ["Conferenza di Dartmouth – 1956","Pubblicazione di Internet – 1991","Lancio di ChatGPT – 2022","Test di Turing – 1950"],
+        correct: 0,
+        exp: "✅ La conferenza di Dartmouth del 1956 segna la nascita ufficiale del campo IA."
+      },
+      {
+        q: "Cosa si intende per 'AI Winter'?",
+        a: ["Periodo di scarso finanziamento e interesse per l'AI dovuto a delusioni","Stagione invernale in cui l'AI consuma più energia","Versione fredda di un chatbot","Tipo di rete neurale poco efficiente"],
+        correct: 0,
+        exp: "✅ Gli 'AI Winter' furono periodi di stagnazione causati dalle alte aspettative non soddisfatte, con conseguente riduzione di finanziamenti e interesse."
+      },
+      {
+        q: "Cosa distingue l'AI 'debole' da quella 'forte'?",
+        a: ["L'AI debole svolge compiti specifici senza coscienza; quella forte è teorica e mira a riprodurre l'intelligenza umana completa","L'AI debole ha meno dati; quella forte ne ha di più","L'AI debole è lenta; quella forte è veloce","L'AI debole è gratuita; quella forte è a pagamento"],
+        correct: 0,
+        exp: "✅ L'AI debole (es. ChatGPT, Siri) svolge compiti specifici senza consapevolezza. L'AI forte è un concetto teorico che includerebbe coscienza e ragionamento flessibile."
+      },
+      {
+        q: "Quale innovazione del 2012 ha rivoluzionato il riconoscimento delle immagini?",
+        a: ["Il modello AlexNet basato su deep learning","Il chip Intel Pentium","La rete WiFi 4G","Il database Wikipedia"],
+        correct: 0,
+        exp: "✅ AlexNet del 2012 utilizzava reti neurali profonde (deep learning) e ha rivoluzionato il riconoscimento delle immagini, aprendo la strada all'AI moderna."
+      }
+    ]
+  },
+  {
+    name: "COME FUNZIONA",
+    topic: "LLM, TOKEN & TRANSFORMER",
+    color: "#ff00ff",
+    emoji: "⚙️",
+    fact: "💡 Un token corrisponde a circa ¾ di una parola italiana. Con 128.000 token, un modello come GPT-4o può leggere un intero libro e risponderti su di esso!",
+    questions: [
+      {
+        q: "Cosa è un 'token' nel contesto degli LLM (Large Language Models)?",
+        a: ["L'unità minima di testo elaborata dai modelli linguistici","Una moneta virtuale per pagare l'AI","Un tipo di password sicura","Un comando per avviare l'AI"],
+        correct: 0,
+        exp: "✅ Il token è l'unità minima di testo. In media 1 token = ¾ di parola italiana. 128.000 token ≈ 96.000 parole ≈ 250-300 pagine A4."
+      },
+      {
+        q: "Cosa fa l'architettura Transformer nell'elaborazione del linguaggio?",
+        a: ["Elabora tutte le parole simultaneamente comprendendo relazioni tra parole distanti","Legge il testo parola per parola in sequenza","Traduce solo da inglese a italiano","Comprime i file di testo"],
+        correct: 0,
+        exp: "✅ L'architettura Transformer rivoluziona il NLP: elabora tutte le parole in parallelo e comprende le relazioni tra parole distanti nella sequenza attraverso Encoder e Decoder."
+      },
+      {
+        q: "Cosa sono le RETI NEURALI ARTIFICIALI?",
+        a: ["Modelli ispirati al cervello umano, composti da neuroni artificiali stratificati, alla base del deep learning","Cavi di rete per connettere i computer","Programmi antivirus avanzati","Sistemi di memorizzazione cloud"],
+        correct: 0,
+        exp: "✅ Le reti neurali artificiali sono modelli ispirati al cervello umano con nodi (neuroni artificiali) stratificati. Sono la base del deep learning e di tutti gli LLM."
+      },
+      {
+        q: "Cosa significa 'multimodalità' riferita a un sistema AI?",
+        a: ["Capacità di elaborare diversi tipi di input: testo, immagini, audio e video","Utilizzo di più schermi contemporaneamente","Modalità di risparmio energetico dell'AI","Numero di lingue supportate"],
+        correct: 0,
+        exp: "✅ La multimodalità (come GPT-4o, o per 'omni') permette all'AI di elaborare e generare testo, immagini, audio e video in modo integrato."
+      },
+      {
+        q: "Cos'è la 'context window' di un modello AI?",
+        a: ["Il limite massimo di token che il modello può gestire in prompt + risposta","La finestra del browser in cui usi l'AI","Il numero massimo di utenti connessi","La dimensione dello schermo consigliata"],
+        correct: 0,
+        exp: "✅ La context window è il limite massimo di token (prompt + risposta) gestibili in una sessione. Es: GPT-4o ha 128.000 token, o3 arriva a 200.000 token."
+      }
+    ]
+  },
+  {
+    name: "PRO & CONTRO",
+    topic: "VANTAGGI & ALLUCINAZIONI",
+    color: "#ffff00",
+    emoji: "⚖️",
+    fact: "💡 Le 'allucinazioni' dell'AI sono risposte errate ma plausibili. Avvengono perché gli LLM non 'conoscono' i fatti: predicono la parola più probabile basandosi sui dati di addestramento!",
+    questions: [
+      {
+        q: "Cosa sono le 'allucinazioni' dell'AI?",
+        a: ["Risposte errate, inventate o fuorvianti generate dall'AI che sembrano plausibili","Immagini generate automaticamente","Errori di connessione internet","Suoni prodotti dai server"],
+        correct: 0,
+        exp: "✅ Le allucinazioni sono risposte false ma plausibili. Non sono solo un problema tecnico ma anche etico: citazioni false, biografie errate, dati inventati sono pericolosi in contesti legali, sanitari o educativi."
+      },
+      {
+        q: "Perché le AI 'allucinano'?",
+        a: ["Sono modelli predittivi che predicono la parola più probabile, non sistemi che 'conoscono' i fatti","Hanno troppa memoria e si confondono","Non sono connesse a internet","Sono programmate apposta per testare gli utenti"],
+        correct: 0,
+        exp: "✅ Gli LLM non 'conoscono' i fatti: predicono la prossima parola plausibile sulla base dei dati pre-addestrati. Questo porta a risposte verosimili ma false."
+      },
+      {
+        q: "Quale dei seguenti è un PRO dell'AI?",
+        a: ["Disponibile 24/7, automatizza compiti ripetitivi e aumenta la produttività","Costa sempre zero euro","Non fa mai errori di nessun tipo","Sostituisce completamente il pensiero critico umano"],
+        correct: 0,
+        exp: "✅ L'AI è disponibile 24/7, analizza grandi quantità di dati rapidamente, automatizza compiti ripetitivi (generare testi, immagini, codice) liberando tempo per attività più creative."
+      },
+      {
+        q: "Cosa si intende per 'bias algoritmico'?",
+        a: ["Quando l'AI riproduce pregiudizi presenti nei dati di addestramento, portando a risultati discriminatori","Un tipo di errore di calcolo matematico","Una tecnica per velocizzare l'AI","Un filtro per bloccare contenuti inappropriati"],
+        correct: 0,
+        exp: "✅ Il bias algoritmico si manifesta quando l'AI riproduce i pregiudizi presenti nei dati di addestramento, generando risultati discriminatori verso gruppi specifici."
+      },
+      {
+        q: "Cosa sono i 'deepfake'?",
+        a: ["Contenuti (video, audio, immagini) creati dall'AI in cui persone reali vengono manipolate o create artificialmente","Profili falsi sui social media creati manualmente","Errori di download di file media","Bug visivi nei videogiochi"],
+        correct: 0,
+        exp: "✅ I deepfake sono contenuti generati dall'AI che manipolano o creano voci e persone false (es. con ElevenLabs, D-ID). Sono tra i rischi più seri della diffusione dell'AI generativa."
+      }
+    ]
+  },
+  {
+    name: "PRIVACY & ETICA",
+    topic: "GDPR & AI ACT",
+    color: "#ff8800",
+    emoji: "🔒",
+    fact: "💡 L'AI Act dell'UE è entrato in vigore il 1° agosto 2024 ed è il primo regolamento al mondo sull'Intelligenza Artificiale. Classifica i sistemi AI per livello di rischio: inaccettabile, alto, limitato e minimo.",
+    questions: [
+      {
+        q: "Quando interagisci con un'AI, quali dati vengono tipicamente raccolti?",
+        a: ["Prompt e risposte, feedback, informazioni sull'utilizzo e talvolta dati del dispositivo","Solo il nome utente","Nessun dato: l'AI è completamente anonima","Solo il numero di messaggi inviati"],
+        correct: 0,
+        exp: "✅ Le AI raccolgono prompt, risposte, feedback (pollici su/giù), informazioni sull'utilizzo e altri dati. Una volta condivisa un'informazione, l'utente perde il controllo esclusivo su di essa."
+      },
+      {
+        q: "Cos'è un attacco di 'prompt injection'?",
+        a: ["Inserimento di istruzioni nascoste nel prompt per far eseguire all'AI azioni non autorizzate","Un virus informatico che infetta l'AI","Un tipo di malware nei file PDF","Un metodo per aumentare la velocità dell'AI"],
+        correct: 0,
+        exp: "✅ Il prompt injection si verifica quando un utente inserisce istruzioni nascoste o contraddittorie per far compiere all'AI azioni non previste o autorizzate."
+      },
+      {
+        q: "Quando è entrato in vigore l'AI Act dell'Unione Europea?",
+        a: ["1° agosto 2024","1° gennaio 2020","15 marzo 2023","31 dicembre 2025"],
+        correct: 0,
+        exp: "✅ L'AI Act dell'UE è entrato in vigore il 1° agosto 2024. È il primo regolamento al mondo sull'intelligenza artificiale con un sistema di classificazione basato sul rischio."
+      },
+      {
+        q: "Qual è la best practice più importante per proteggere la privacy con le AI?",
+        a: ["Non inserire mai dati personali, sensibili o riservati nei prompt","Usare sempre le AI gratuite invece di quelle a pagamento","Scrivere in maiuscolo per essere sicuri","Inviare i messaggi di notte per meno traffico"],
+        correct: 0,
+        exp: "✅ La best practice principale è non condividere dati sensibili (nomi, codici fiscali, cartelle cliniche, documenti legali). Se necessario, pseudonimizza: es. Mario Rossi → Utente01."
+      },
+      {
+        q: "Cosa significa 'pseudonimizzare' i dati prima di inserirli in un'AI?",
+        a: ["Sostituire informazioni identificative reali con identificatori fittizi (es. Mario Rossi → Utente01)","Tradurre i dati in un'altra lingua","Eliminare tutti i dati dal dispositivo","Crittografare il file con una password"],
+        correct: 0,
+        exp: "✅ La pseudonimizzazione sostituisce dati identificativi reali con codici o nomi fittizi. Riduce il rischio di privacy mantenendo l'utilità dei dati per l'analisi."
+      }
+    ]
+  },
+  {
+    name: "PROMPT MASTERY",
+    topic: "PROMPT ENGINEERING",
+    color: "#00ff44",
+    emoji: "✍️",
+    fact: "💡 Il Prompt Engineering è la capacità di comunicare efficacemente con l'AI. Un buon prompt può fare la differenza tra una risposta generica e una risposta precisa e personalizzata!",
+    questions: [
+      {
+        q: "Cosa si intende per 'Prompt Engineering'?",
+        a: ["L'arte di scrivere prompt efficaci per ottenere risposte utili, pertinenti e personalizzate dall'AI","La programmazione dei server su cui gira l'AI","Il design grafico delle interfacce AI","L'installazione di software AI sul proprio computer"],
+        correct: 0,
+        exp: "✅ Il Prompt Engineering è la competenza di formulare richieste efficaci all'AI. Un prompt ben strutturato (con contesto, istruzioni chiare, formato richiesto) porta a risposte nettamente migliori."
+      },
+      {
+        q: "Cos'è la 'co-creazione uomo-macchina'?",
+        a: ["Il processo creativo in cui umani e AI collaborano per generare contenuti originali, dove l'AI potenzia le capacità umane","Un programma di formazione per ingegneri AI","Un tipo di contratto di lavoro nel settore tecnologico","Una tecnica di programmazione collaborativa"],
+        correct: 0,
+        exp: "✅ La co-creazione uomo-macchina è un processo in cui l'AI non sostituisce ma potenzia la creatività umana, fornendo spunti, bozze e versioni alternative. L'AI è il 'nuovo pianoforte della mente'."
+      },
+      {
+        q: "Quale strategia aiuta a personalizzare le risposte di ChatGPT?",
+        a: ["Usare 'Personalizza ChatGPT' per impostare tono, stile, lunghezza e preferenze permanenti","Inviare lo stesso messaggio più volte","Usare solo lettere minuscole","Aggiungere emoji alla fine di ogni messaggio"],
+        correct: 0,
+        exp: "✅ ChatGPT (e altre AI) permette di personalizzare le risposte nelle impostazioni: puoi definire tone of voice, lunghezza, stile professionale o informale, e preferenze specifiche."
+      },
+      {
+        q: "Cosa sono gli strumenti di fact-checking e perché sono importanti?",
+        a: ["Strumenti per verificare l'accuratezza delle risposte AI (es. Google Fact Check, Snopes): l'AI è un assistente ma l'umano è il garante","Software per accelerare le risposte dell'AI","App per generare più prompt contemporaneamente","Strumenti per tradurre i prompt in altre lingue"],
+        correct: 0,
+        exp: "✅ Il fact-checking è fondamentale: l'AI è potente ma può allucinare. Google Fact Check, Snopes, PubPeer sono strumenti per verificare le risposte prima di condividerle."
+      },
+      {
+        q: "Qual è il principale rischio dell'usare l'AI come 'stampella tecnologica'?",
+        a: ["Dipendenza tecnologica e limitazione della creatività e del pensiero critico personale","Costi eccessivi per la connessione internet","Sovraccarico del processore del computer","Problemi di copyright con i contenuti generati"],
+        correct: 0,
+        exp: "✅ L'AI va usata come acceleratore di apprendimento, non come stampella. Usarla per tutto senza pensiero critico porta a dipendenza tecnologica e atrofizza le capacità cognitive."
+      }
+    ]
+  },
+  {
+    name: "ChatGPT & GEMINI",
+    topic: "MODELLI & DIFFERENZE",
+    color: "#00aaff",
+    emoji: "💬",
+    fact: "💡 ChatGPT (OpenAI) e Gemini (Google DeepMind) sono entrambi LLM multimodali. La differenza chiave: Gemini è nativo nell'ecosistema Google (Search, Workspace, YouTube), mentre ChatGPT eccelle nella personalizzazione avanzata con Custom Instructions e plugin.",
+    questions: [
+      {
+        q: "Che cosa rappresenta il termine 'LLM' nel contesto dell'Intelligenza Artificiale?",
+        a: ["Large Logic Module","Logical Learning Machine","Large Language Model","Linguistic Learning Mechanism"],
+        correct: 2,
+        exp: "✅ LLM = Large Language Model. Sono modelli addestrati su enormi quantità di testo per comprendere e generare linguaggio naturale. Es: GPT-4, Gemini, Claude, LLaMA."
+      },
+      {
+        q: "ChatGPT è sviluppato da quale organizzazione?",
+        a: ["Google","Meta","OpenAI","IBM"],
+        correct: 2,
+        exp: "✅ ChatGPT è sviluppato da OpenAI, fondata nel 2015 da Sam Altman, Elon Musk e altri. OpenAI ha anche creato DALL·E per le immagini e Whisper per il riconoscimento vocale."
+      },
+      {
+        q: "Gemini è un prodotto sviluppato da:",
+        a: ["OpenAI","Meta","Google DeepMind","Amazon"],
+        correct: 2,
+        exp: "✅ Gemini è sviluppato da Google DeepMind, la divisione AI di Google nata dalla fusione di Google Brain e DeepMind nel 2023. È il modello alla base di Google Workspace AI."
+      },
+      {
+        q: "Qual è la principale funzione di ChatGPT e Gemini?",
+        a: ["Traduzione automatica","Calcolo matematico complesso","Generazione e comprensione del linguaggio naturale","Riconoscimento facciale"],
+        correct: 2,
+        exp: "✅ ChatGPT e Gemini sono progettati per generare e comprendere il linguaggio naturale: rispondono a domande, scrivono testi, analizzano documenti e molto altro."
+      },
+      {
+        q: "Che cosa significa il termine 'prompt' in ChatGPT e Gemini?",
+        a: ["Il tempo di risposta del modello","L'output generato","Il testo di input fornito dall'utente","Il tipo di dati elaborati"],
+        correct: 2,
+        exp: "✅ Il prompt è il testo che l'utente invia all'AI come istruzione o domanda. La qualità del prompt determina direttamente la qualità della risposta (→ Prompt Engineering)."
+      },
+      {
+        q: "Quale è una delle principali differenze tra Gemini e ChatGPT (al 2024)?",
+        a: ["Gemini è un'app per videogiochi","Gemini integra più facilmente dati in tempo reale da Google","ChatGPT è sviluppato da Google","Gemini non utilizza il linguaggio naturale"],
+        correct: 1,
+        exp: "✅ Gemini è integrato nativamente con i servizi Google (Search, Maps, YouTube, Workspace), quindi accede più facilmente a dati aggiornati. ChatGPT ha introdotto la navigazione web successivamente."
+      },
+      {
+        q: "Che cosa significa 'fine-tuning' in un modello di IA?",
+        a: ["Compressione del modello","Rallentamento dell'output","Ottimizzazione del modello con dati specifici","Cancellazione delle risposte errate"],
+        correct: 2,
+        exp: "✅ Il fine-tuning è il processo di ulteriore addestramento di un modello pre-addestrato su dati specifici (es. un settore o un'azienda), per specializzarne le risposte."
+      },
+      {
+        q: "Qual è una limitazione comune di ChatGPT e Gemini?",
+        a: ["Non possono essere usati online","Non possono comprendere il linguaggio umano","Possono generare risposte errate o fuorvianti (allucinazioni)","Producono solo output numerici"],
+        correct: 2,
+        exp: "✅ Le 'allucinazioni' sono la limitazione più nota: entrambi i modelli possono generare informazioni false ma plausibili. È sempre necessario verificare le risposte critiche con fonti primarie."
+      },
+      {
+        q: "Gemini può essere integrato con quale suite di produttività?",
+        a: ["Microsoft Office","Google Workspace","LibreOffice","iWork"],
+        correct: 1,
+        exp: "✅ Gemini è integrato nativamente in Google Workspace (Gmail, Docs, Sheets, Slides, Meet), permettendo di generare testi, riassumere email e creare presentazioni direttamente nelle app Google."
+      },
+      {
+        q: "In che modo l'utente può istruire ChatGPT per adattarsi al proprio stile?",
+        a: ["Tramite email","Tramite i 'Custom Instructions'","Con l'uso di comandi vocali","Solo contattando l'assistenza"],
+        correct: 1,
+        exp: "✅ Le 'Custom Instructions' di ChatGPT permettono di impostare permanentemente tono, stile, contesto professionale e preferenze, senza doverle ripetere ad ogni conversazione."
+      },
+      {
+        q: "Come può l'utente sapere se una risposta generata è attendibile?",
+        a: ["Controllando il numero di parole","Se include emoji","Verificando le fonti e confrontando con altre informazioni attendibili","Se è la risposta più lunga"],
+        correct: 2,
+        exp: "✅ Non esiste un indicatore automatico di attendibilità. La regola d'oro è sempre verificare con fonti primarie (siti ufficiali, articoli scientifici, banche dati) prima di usare o condividere."
+      },
+      {
+        q: "Cosa significa che un modello come Gemini o ChatGPT è 'multimodale'?",
+        a: ["Che esegue calcoli matematici molto complessi a grande velocità","Che può comprendere, elaborare e generare informazioni in diversi formati (testo, immagini, audio, codice)","Che accede a database su Internet in tempo reale","Che è stato addestrato su dati provenienti da molte lingue diverse"],
+        correct: 1,
+        exp: "✅ Un modello multimodale elabora e genera più 'modalità' di informazione: testo, immagini, audio, video, codice. Es: GPT-4o ('o' sta per 'omni') e Gemini Ultra sono nativamente multimodali."
+      }
+    ]
+  },
+  {
+    name: "BOSS FINALE",
+    topic: "💀 VERIFICA COMPLETA",
+    color: "#ff2244",
+    emoji: "💀",
+    fact: "🏆 Sei un AI Master! Ricorda: l'AI non ti sostituisce, ma chi sa usare l'AI sarà più produttivo e competitivo di chi non la sa usare. Continua a studiare e sperimentare!",
+    questions: [
+      {
+        q: "GPT in 'ChatGPT' sta per...?",
+        a: ["Generative Pre-trained Transformer","General Purpose Technology","Global Processing Terminal","Graphical Processing Tool"],
+        correct: 0,
+        exp: "✅ GPT = Generative Pre-trained Transformer. È l'architettura sviluppata da OpenAI che ha rivoluzionato l'AI generativa moderna."
+      },
+      {
+        q: "Qual è la differenza tra 'Deep Research' e una ricerca normale su ChatGPT?",
+        a: ["Deep Research analizza più fonti con ragionamento approfondito fornendo risposte dettagliate con link (ha tempi più lunghi)","Deep Research usa solo Wikipedia","Deep Research è disponibile solo a pagamento con carta di credito","Deep Research funziona solo in inglese"],
+        correct: 0,
+        exp: "✅ Deep Research attiva una modalità avanzata che analizza una maggiore quantità di fonti con ragionamento più profondo. È un'alternativa a Google Scholar per ricerche tecniche o scientifiche."
+      },
+      {
+        q: "Cosa ha causato il data breach di ChatGPT del 20 marzo 2023?",
+        a: ["Un malfunzionamento nella cache ha causato l'accesso non autorizzato a conversazioni di altri utenti","Un attacco hacker russo","Un virus nel codice sorgente","Un aggiornamento software fallito"],
+        correct: 0,
+        exp: "✅ Il 20 marzo 2023 un bug nella cache di ChatGPT ha causato un data breach: alcuni utenti hanno potuto vedere le conversazioni altrui, dimostrando che anche le grandi AI sono vulnerabili."
+      },
+      {
+        q: "Qual è l'approccio corretto quando l'AI genera una risposta che sembra autorevole?",
+        a: ["Verificare sempre le informazioni con fonti primarie affidabili prima di usarle o condividerle","Accettarla sempre: l'AI è più precisa degli umani","Riscrivere la risposta cambiando le parole","Chiedere la stessa cosa su un altro sito web"],
+        correct: 0,
+        exp: "✅ L'AI può allucinare in modo convincente. Verifica sempre con fonti primarie (articoli scientifici, siti ufficiali). L'AI è un potente assistente, ma l'umano è il garante finale."
+      },
+      {
+        q: "Quale dei seguenti è il linguaggio di programmazione più usato per sviluppare modelli di IA?",
+        a: ["Java","C++","Python","PHP"],
+        correct: 2,
+        exp: "✅ Python è il linguaggio dominante nell'AI grazie a librerie come TensorFlow, PyTorch, Hugging Face Transformers e Scikit-learn. La sua sintassi semplice lo rende ideale per sperimentare."
+      },
+      {
+        q: "Cosa si intende per 'bias algoritmico' nell'AI?",
+        a: ["Un errore di calcolo matematico","Quando l'AI riproduce pregiudizi dai dati di addestramento producendo risultati discriminatori","Una tecnica per velocizzare il modello","Un filtro per bloccare contenuti inappropriati"],
+        correct: 1,
+        exp: "✅ Il bias algoritmico si manifesta quando l'AI riproduce pregiudizi presenti nei dati di training, portando a discriminazioni verso gruppi specifici. È uno dei principali problemi etici dell'AI."
+      },
+      {
+        q: "Cosa significa 'pseudonimizzare' i dati prima di inserirli in un'AI?",
+        a: ["Tradurre i dati in un'altra lingua","Sostituire informazioni identificative reali con identificatori fittizi (es. Mario Rossi → Utente01)","Eliminare tutti i dati dal dispositivo","Crittografare il file con una password"],
+        correct: 1,
+        exp: "✅ La pseudonimizzazione sostituisce dati identificativi reali con codici o nomi fittizi. Riduce il rischio privacy mantenendo l'utilità dei dati — best practice fondamentale con l'AI."
+      },
+      {
+        q: "Secondo le slide del corso, quale metafora descrive meglio il ruolo dell'AI?",
+        a: ["L'AI è il nuovo pianoforte della mente: non compone per noi, ma ci permette di comporre meglio","L'AI è un calcolatore superveloce che pensa al nostro posto","L'AI è un motore di ricerca migliorato","L'AI è un libro digitale con risposta automatica"],
+        correct: 0,
+        exp: "✅ La metafora del corso: 'L'AI è il nuovo pianoforte della mente'. Non compone per noi, ma amplifica la nostra creatività e competenza. L'umano rimane sempre il protagonista."
+      }
+    ]
+  }
+];
+
+// ─── GAME STATE ────────────────────────────────────────────────────────────
+let state = {
+  currentLevel: 0,
+  startLevel: 0,
+  currentQuestion: 0,
+  score: 0,
+  lives: 3,
+  combo: 0,
+  maxCombo: 0,
+  timeBonus: 0,
+  correctCount: 0,
+  answered: false,
+  timer: null,
+  timeLeft: 0,
+  difficulty: 'easy',
+  highScore: parseInt(localStorage.getItem('aiquest_hi') || '0'),
+  answerLog: [],
+  shuffledCorrect: 0,
+  shuffledIdx: [0,1,2,3]
+};
+
+const DIFF_SECONDS = { easy: 60, medium: 30, hard: 15 };
+const DIFF_EMOJI   = { easy: '🟢', medium: '🟡', hard: '🔴' };
+const DIFF_LABEL   = { easy: 'FACILE', medium: 'MEDIA', hard: 'DIFFICILE' };
+
+document.getElementById('high-score-display').textContent = state.highScore;
+
+function selectDiff(d) {
+  state.difficulty = d;
+  document.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('selected'));
+  document.querySelector(`[data-diff="${d}"]`).classList.add('selected');
+  SFX.click();
+}
+
+function selectLevel(n) {
+  state.startLevel = n;
+  document.querySelectorAll('.level-btn').forEach(b => b.classList.remove('selected'));
+  document.querySelector(`[data-level="${n}"]`).classList.add('selected');
+  SFX.click();
+}
+
+function startGame() {
+  SFX.whoosh();
+  state.currentLevel = state.startLevel;
+  state.score = 0;
+  state.lives = 3;
+  state.combo = 0;
+  state.maxCombo = 0;
+  state.timeBonus = 0;
+  state.correctCount = 0;
+  state.answerLog = [];
+  document.getElementById('diff-display').textContent = DIFF_EMOJI[state.difficulty] + ' ' + DIFF_LABEL[state.difficulty];
+  BGM.start('game');
+  loadLevel();
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function loadLevel() {
+  SFX.whoosh();
+  if (state.currentLevel === 6) { BGM.start('boss'); setTimeout(() => SFX.boss(), 300); }
+  state.currentQuestion = 0;
+  state.correctCount = 0;
+  state.timeBonus = 0;
+  showScreen('game-screen');
+
+  const lvl = LEVELS[state.currentLevel];
+  state.questionOrder = shuffle(lvl.questions.map((_, i) => i));
+
+  document.getElementById('level-display').textContent = state.currentLevel + 1;
+  document.getElementById('boss-label').style.display = state.currentLevel === 6 ? 'block' : 'none';
+
+  const prog = document.getElementById('level-progress');
+  prog.innerHTML = '';
+  for (let i = 0; i < lvl.questions.length; i++) {
+    const d = document.createElement('div');
+    d.className = 'progress-dot future';
+    prog.appendChild(d);
+  }
+
+  loadQuestion();
+}
+
+function loadQuestion() {
+  const lvl = LEVELS[state.currentLevel];
+  const q = lvl.questions[state.questionOrder[state.currentQuestion]];
+  state.answered = false;
+
+  updateHUD();
+
+  const dots = document.querySelectorAll('.progress-dot');
+  dots.forEach((d, i) => {
+    d.className = 'progress-dot';
+    if (i < state.currentQuestion) d.classList.add('done');
+    else if (i === state.currentQuestion) d.classList.add('current');
+    else d.classList.add('future');
+  });
+
+  document.getElementById('topic-badge').textContent = lvl.emoji + ' ' + lvl.topic;
+  document.getElementById('topic-badge').style.borderColor = lvl.color;
+  document.getElementById('q-display').textContent = `${state.currentQuestion + 1}/${lvl.questions.length}`;
+  document.getElementById('question-text').textContent = q.q;
+
+  const indices = [0,1,2,3];
+  for (let i = 3; i > 0; i--) { const j = Math.floor(Math.random()*(i+1)); [indices[i],indices[j]]=[indices[j],indices[i]]; }
+  state.shuffledCorrect = indices.indexOf(q.correct);
+  state.shuffledIdx = indices.slice();
+
+  const grid = document.getElementById('answers-grid');
+  grid.innerHTML = '';
+  const keys = ['A','B','C','D'];
+  indices.forEach((origIdx, displayIdx) => {
+    const btn = document.createElement('button');
+    btn.className = 'answer-btn';
+    btn.innerHTML = `<span class="answer-key">${keys[displayIdx]}</span>${q.a[origIdx]}`;
+    btn.onclick = () => answer(displayIdx);
+    grid.appendChild(btn);
+  });
+
+  const fb = document.getElementById('feedback-panel');
+  fb.style.display = 'none';
+  fb.className = 'feedback-panel';
+
+  document.getElementById('next-area').innerHTML = '';
+
+  startTimer(DIFF_SECONDS[state.difficulty]);
+}
+
+function startTimer(seconds) {
+  clearInterval(state.timer);
+  state.timeLeft = seconds;
+  updateTimerDisplay();
+
+  state.timer = setInterval(() => {
+    state.timeLeft--;
+    updateTimerDisplay();
+    if (state.timeLeft <= 0) {
+      clearInterval(state.timer);
+      if (!state.answered) timeUp();
+    }
+  }, 1000);
+}
+
+function updateTimerDisplay() {
+  const el = document.getElementById('timer-display');
+  el.textContent = `⏱ ${state.timeLeft}`;
+  const danger = { easy: 10, medium: 8, hard: 5 };
+  const isDanger = state.timeLeft <= danger[state.difficulty];
+  el.className = 'timer-display' + (isDanger ? ' danger' : '');
+  if (state.timeLeft > 0 && !state.answered) {
+    if (isDanger) SFX.danger();
+    else if (state.timeLeft % 10 === 0) SFX.tick();
+  }
+}
+
+function timeUp() {
+  SFX.timeup();
+  state.answered = true;
+  loseLife();
+  const lvl = LEVELS[state.currentLevel];
+  const q = lvl.questions[state.questionOrder[state.currentQuestion]];
+  state.combo = 0;
+  updateHUD();
+
+  const btns = document.querySelectorAll('.answer-btn');
+  btns.forEach(b => b.disabled = true);
+  btns[state.shuffledCorrect].classList.add('correct');
+
+  // Log as skipped
+  state.answerLog.push({
+    levelName: lvl.name,
+    q: q.q,
+    yourAnswer: '⏰ TEMPO SCADUTO',
+    correctAnswer: q.a[q.correct],
+    ok: false,
+    exp: q.exp,
+    skipped: true
+  });
+
+  showFeedback(false, '⏰ TEMPO SCADUTO! ' + q.exp);
+  showNextBtn();
+}
+
+function answer(idx) {
+  if (state.answered) return;
+  SFX.click();
+  state.answered = true;
+  clearInterval(state.timer);
+
+  const lvl = LEVELS[state.currentLevel];
+  const q = lvl.questions[state.questionOrder[state.currentQuestion]];
+  const isCorrect = idx === state.shuffledCorrect;
+
+  const btns = document.querySelectorAll('.answer-btn');
+  btns.forEach(b => b.disabled = true);
+  btns[idx].classList.add(isCorrect ? 'correct' : 'wrong');
+  if (!isCorrect) btns[state.shuffledCorrect].classList.add('correct');
+
+  if (isCorrect) {
+    SFX.correct();
+    state.combo++;
+    state.maxCombo = Math.max(state.maxCombo, state.combo);
+    state.correctCount++;
+    const timeB = state.timeLeft * 10;
+    state.timeBonus += timeB;
+    const multiplier = Math.min(state.combo, 4);
+    const pts = (100 + timeB) * multiplier;
+    state.score += pts;
+
+    if (state.combo > 1) {
+      SFX.combo(state.combo);
+      const comboEl = document.createElement('div');
+      comboEl.className = 'combo-display';
+      comboEl.textContent = `COMBO x${state.combo}! 🔥`;
+      document.querySelector('.arena').appendChild(comboEl);
+      setTimeout(() => comboEl.remove(), 600);
+    }
+
+    const fsEl = document.createElement('div');
+    fsEl.className = 'float-score';
+    fsEl.style.cssText = `top:${Math.random()*30+30}%;left:${Math.random()*60+20}%;color:${multiplier>2?'#ffff00':'#00ff88'}`;
+    fsEl.textContent = `+${pts}`;
+    document.querySelector('.arena').appendChild(fsEl);
+    setTimeout(() => fsEl.remove(), 1000);
+
+    spawnParticles(true);
+    showFeedback(true, q.exp);
+  } else {
+    SFX.wrong();
+    state.combo = 0;
+    loseLife();
+    spawnParticles(false);
+    showFeedback(false, q.exp);
+  }
+
+  // Log answer
+  state.answerLog.push({
+    levelName: lvl.name,
+    q: q.q,
+    yourAnswer: q.a[state.shuffledIdx[idx]],
+    correctAnswer: q.a[q.correct],
+    ok: isCorrect,
+    exp: q.exp,
+    skipped: false
+  });
+
+  updateHUD();
+  showNextBtn();
+}
+
+function loseLife() {
+  state.lives--;
+  const hearts = ['', '❤️', '❤️❤️', '❤️❤️❤️'];
+  document.getElementById('lives-display').textContent = hearts[Math.max(0, state.lives)];
+}
+
+function updateHUD() {
+  document.getElementById('score-display').textContent = state.score;
+  document.getElementById('combo-display').textContent = `x${Math.min(state.combo + 1, 4) === 1 ? state.combo + 1 : Math.min(state.combo, 4)}`;
+  const hearts = ['💀', '❤️', '❤️❤️', '❤️❤️❤️'];
+  document.getElementById('lives-display').textContent = hearts[Math.max(0, state.lives)];
+}
+
+function showFeedback(correct, text) {
+  const fb = document.getElementById('feedback-panel');
+  fb.innerHTML = text;
+  fb.className = 'feedback-panel ' + (correct ? 'correct-fb' : 'wrong-fb');
+  fb.style.display = 'block';
+}
+
+function showNextBtn() {
+  setTimeout(() => {
+    if (state.lives <= 0) {
+      setTimeout(gameOver, 900);
+      return;
+    }
+    const label = state.currentQuestion < LEVELS[state.currentLevel].questions.length - 1
+      ? '▶ PROSSIMA DOMANDA' : '🏆 FINE LIVELLO';
+    const area = document.getElementById('next-area');
+    area.innerHTML = `<button class="next-btn" onclick="nextQuestion()">${label}</button>`;
+  }, 400);
+}
+
+function nextQuestion() {
+  state.currentQuestion++;
+  if (state.currentQuestion >= LEVELS[state.currentLevel].questions.length) {
+    levelComplete();
+  } else {
+    loadQuestion();
+  }
+}
+
+function levelComplete() {
+  const lvl = LEVELS[state.currentLevel];
+  const pct = state.correctCount / lvl.questions.length;
+  const stars = pct === 1 ? '⭐⭐⭐' : pct >= 0.6 ? '⭐⭐' : '⭐';
+
+  if (state.score > state.highScore) {
+    state.highScore = state.score;
+    localStorage.setItem('aiquest_hi', state.score);
+    document.getElementById('high-score-display').textContent = state.score;
+  }
+
+  if (state.currentLevel === 6) {
+    showFinalVictory();
+    return;
+  }
+
+  SFX.levelComplete();
+  document.getElementById('lc-title').textContent = lvl.emoji + ' ' + lvl.name + ' – COMPLETATO!';
+  document.getElementById('star-row').textContent = stars;
+  document.getElementById('lc-correct').textContent = `${state.correctCount}/${lvl.questions.length}`;
+  document.getElementById('lc-combo').textContent = `x${state.maxCombo}`;
+  document.getElementById('lc-time').textContent = `+${state.timeBonus}`;
+  document.getElementById('lc-total').textContent = state.score + ' PTS';
+  document.getElementById('lc-fact').innerHTML = lvl.fact;
+
+  const nb = document.getElementById('next-level-btn');
+  if (state.currentLevel >= 6) {
+    nb.style.display = 'none';
+  } else {
+    nb.style.display = 'inline-block';
+    nb.textContent = `LIVELLO ${state.currentLevel + 2}: ${LEVELS[state.currentLevel + 1].name} ▶`;
+  }
+
+  spawnParticles(true, 20);
+  showScreen('level-complete');
+}
+
+function showFinalVictory() {
+  BGM.stop();
+  SFX.victory();
+  document.getElementById('final-score').textContent = state.score;
+  spawnParticles(true, 40);
+  showScreen('final-victory');
+}
+
+function nextLevel() {
+  SFX.click();
+  state.currentLevel++;
+  if (state.currentLevel >= LEVELS.length) {
+    showFinalVictory();
+  } else {
+    loadLevel();
+  }
+}
+
+function gameOver() {
+  BGM.stop();
+  SFX.gameOver();
+  document.getElementById('go-score').textContent = state.score;
+  document.getElementById('go-hi').textContent = state.highScore;
+  spawnParticles(false, 10);
+  showScreen('game-over');
+}
+
+function restartLevel() {
+  SFX.click();
+  state.lives = 3;
+  state.combo = 0;
+  loadLevel();
+}
+
+function goTitle() {
+  SFX.click();
+  clearInterval(state.timer);
+  BGM.start('menu');
+  showScreen('title-screen');
+}
+
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+// ─── RECAP ─────────────────────────────────────────────────────────────────
+function showRecap() {
+  SFX.click();
+  const log = state.answerLog;
+  const total = log.length;
+  const correct = log.filter(r => r.ok).length;
+  const wrong   = log.filter(r => !r.ok && !r.skipped).length;
+  const skipped = log.filter(r => r.skipped).length;
+  const pct = total ? Math.round(correct / total * 100) : 0;
+
+  const stats = document.getElementById('recap-stats');
+  stats.innerHTML = `
+    <div class="recap-stat"><span class="recap-stat-val green">${correct}</span>✅ CORRETTE</div>
+    <div class="recap-stat"><span class="recap-stat-val red">${wrong}</span>❌ ERRATE</div>
+    <div class="recap-stat"><span class="recap-stat-val" style="color:#888">${skipped}</span>⏰ SCADUTE</div>
+    <div class="recap-stat"><span class="recap-stat-val yellow">${pct}%</span>PERCENTUALE</div>
+    <div class="recap-stat"><span class="recap-stat-val yellow">${state.score}</span>PTS TOTALI</div>
+  `;
+
+  const byLevel = {};
+  log.forEach(r => { if (!byLevel[r.levelName]) byLevel[r.levelName] = []; byLevel[r.levelName].push(r); });
+
+  const list = document.getElementById('recap-list');
+  list.innerHTML = '';
+
+  Object.entries(byLevel).forEach(([lvl, items]) => {
+    const hdr = document.createElement('div');
+    hdr.className = 'recap-level-hdr';
+    hdr.textContent = '📂 ' + lvl;
+    list.appendChild(hdr);
+
+    items.forEach((r, i) => {
+      const div = document.createElement('div');
+      div.className = 'recap-item ' + (r.ok ? 'ri-ok' : r.skipped ? 'ri-skip' : 'ri-bad');
+      const badge = r.ok
+        ? '<span class="recap-badge rb-ok">✓ CORRETTO</span>'
+        : r.skipped
+          ? '<span class="recap-badge rb-skip">⏰ SCADUTO</span>'
+          : '<span class="recap-badge rb-bad">✗ ERRATO</span>';
+      div.innerHTML = `
+        <div class="recap-item-q">${badge}<strong>D${i+1}.</strong> ${r.q}</div>
+        <div class="recap-item-ans">
+          <span class="ri-given">▶ La tua risposta: ${r.yourAnswer}</span>
+          ${!r.ok ? `<span class="ri-right">✓ Risposta corretta: ${r.correctAnswer}</span>` : ''}
+        </div>
+        <div class="recap-item-exp">${r.exp}</div>
+      `;
+      list.appendChild(div);
+    });
+  });
+
+  showScreen('recap-screen');
+}
+
+// ─── PDF DOWNLOAD ──────────────────────────────────────────────────────────
+function downloadPDF() {
+  SFX.click();
+  const log = state.answerLog;
+  const correct = log.filter(r => r.ok).length;
+  const total   = log.length;
+  const pct     = total ? Math.round(correct / total * 100) : 0;
+  const date    = new Date().toLocaleDateString('it-IT');
+
+  const byLevel = {};
+  log.forEach(r => { if (!byLevel[r.levelName]) byLevel[r.levelName] = []; byLevel[r.levelName].push(r); });
+
+  let rows = '';
+  Object.entries(byLevel).forEach(([lvl, items]) => {
+    rows += `<tr><td colspan="4" style="background:#6600cc;color:#fff;font-weight:bold;padding:8px 10px;font-size:13px">📂 ${lvl}</td></tr>`;
+    items.forEach((r, i) => {
+      const statusIcon  = r.ok ? '✅' : r.skipped ? '⏰' : '❌';
+      const statusColor = r.ok ? '#006400' : r.skipped ? '#555' : '#8b0000';
+      rows += `
+        <tr style="border-bottom:1px solid #ddd">
+          <td style="padding:8px;vertical-align:top;color:${statusColor};font-size:18px;width:30px">${statusIcon}</td>
+          <td style="padding:8px;vertical-align:top;font-weight:bold;font-size:11px;color:#222;width:50%">${r.q}</td>
+          <td style="padding:8px;vertical-align:top;font-size:11px;${r.ok ? 'color:#006400' : 'color:#8b0000'}">
+            ${r.ok ? `✓ ${r.yourAnswer}` : `✗ ${r.yourAnswer}<br><span style="color:#006400">✓ ${r.correctAnswer}</span>`}
+          </td>
+          <td style="padding:8px;vertical-align:top;font-size:10px;color:#444;width:35%">${r.exp.replace(/^[✅❌⏰]\s*/,'')}</td>
+        </tr>`;
+    });
+  });
+
+  const html = `<!DOCTYPE html>
+<html lang="it"><head><meta charset="UTF-8">
+<title>Riepilogo – AI Quest</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; padding: 20px; color: #222; }
+  h1 { color: #6600cc; font-size: 22px; margin-bottom: 4px; }
+  .sub { color: #555; font-size: 12px; margin-bottom: 16px; }
+  .summary { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap:wrap; }
+  .scard { border: 2px solid #6600cc; padding: 10px 18px; text-align: center; border-radius: 4px; }
+  .sval { font-size: 28px; font-weight: bold; display: block; }
+  .sval.g { color: #006400; } .sval.r { color: #8b0000; } .sval.y { color: #856404; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { background: #6600cc; color: #fff; padding: 8px 10px; text-align: left; }
+  tr:nth-child(even) { background: #f5f0ff; }
+  @media print { body { padding: 10px; } }
+</style>
+</head><body>
+<h1>⚡ AI QUEST – Riepilogo Risposte</h1>
+<div class="sub">Data: ${date} &nbsp;|&nbsp; Difficoltà: ${state.difficulty.toUpperCase()} &nbsp;|&nbsp; Punteggio: ${state.score} PTS</div>
+<div class="summary">
+  <div class="scard"><span class="sval g">${correct}</span>✅ Corrette</div>
+  <div class="scard"><span class="sval r">${log.filter(r=>!r.ok&&!r.skipped).length}</span>❌ Errate</div>
+  <div class="scard"><span class="sval" style="color:#555">${log.filter(r=>r.skipped).length}</span>⏰ Scadute</div>
+  <div class="scard"><span class="sval y">${pct}%</span>Percentuale</div>
+  <div class="scard"><span class="sval y">${state.score}</span>Punti totali</div>
+</div>
+<table>
+  <thead><tr><th style="width:30px"></th><th>Domanda</th><th style="width:22%">Risposta</th><th style="width:30%">Spiegazione</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>
+<p style="margin-top:20px;font-size:10px;color:#888;text-align:center">Generato da AI Quest · Intelligenza Artificiale – Competenze di Base</p>
+</body></html>`;
+
+  const blob = new Blob([html], {type: 'text/html'});
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url;
+  a.download = `AIQuest_Riepilogo_${date.replace(/\//g,'-')}.html`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ─── PARTICLES ─────────────────────────────────────────────────────────────
+function spawnParticles(positive, count = 8) {
+  const container = document.getElementById('particles');
+  const colors = positive
+    ? ['#00ff88', '#00ffff', '#ffff00', '#ffffff']
+    : ['#ff2244', '#ff8800', '#ff00ff'];
+
+  for (let i = 0; i < count; i++) {
+    const p = document.createElement('div');
+    const color = colors[Math.floor(Math.random() * colors.length)];
+    const size = Math.random() * 8 + 4;
+    const x = Math.random() * window.innerWidth;
+    const y = Math.random() * window.innerHeight;
+    const angle = Math.random() * 360;
+    const dist = Math.random() * 150 + 50;
+
+    p.style.cssText = `
+      position: absolute;
+      width: ${size}px; height: ${size}px;
+      background: ${color};
+      box-shadow: 0 0 6px ${color};
+      left: ${x}px; top: ${y}px;
+      border-radius: ${Math.random() > 0.5 ? '50%' : '0'};
+      pointer-events: none;
+      z-index: 9996;
+      animation: particleAnim 0.8s ease-out forwards;
+      --dx: ${Math.cos(angle * Math.PI / 180) * dist}px;
+      --dy: ${Math.sin(angle * Math.PI / 180) * dist}px;
+    `;
+    container.appendChild(p);
+    setTimeout(() => p.remove(), 800);
+  }
+}
+
+const pStyle = document.createElement('style');
+pStyle.textContent = `@keyframes particleAnim { from{transform:translate(0,0) scale(1);opacity:1;} to{transform:translate(var(--dx),var(--dy)) scale(0);opacity:0;} }`;
+document.head.appendChild(pStyle);
+
+// ─── FULLSCREEN ──────────────────────────────────────────────────────────────
+function toggleFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+    document.getElementById('fs-btn').textContent = '✕ ESC';
+  } else {
+    document.exitFullscreen();
+  }
+}
+
+document.addEventListener('fullscreenchange', () => {
+  const btn = document.getElementById('fs-btn');
+  btn.textContent = document.fullscreenElement ? '✕ ESC' : '⛶ FULL';
+});
+
+// ─── RESTART LOGIC ────────────────────────────────────────────────────────
+function askRestart() {
+  SFX.click();
+  document.getElementById('rc-score-val').textContent = state.score;
+  document.getElementById('restart-confirm').classList.add('show');
+}
+function closeRestart() {
+  SFX.click();
+  document.getElementById('restart-confirm').classList.remove('show');
+}
+function confirmRestart() {
+  SFX.restart();
+  document.getElementById('restart-confirm').classList.remove('show');
+  clearInterval(state.timer);
+  state.score = 0; state.lives = 3; state.combo = 0; state.maxCombo = 0;
+  state.timeBonus = 0; state.correctCount = 0; state.answerLog = [];
+  state.currentLevel = state.startLevel;
+  document.getElementById('diff-display').textContent = DIFF_EMOJI[state.difficulty] + ' ' + DIFF_LABEL[state.difficulty];
+  setTimeout(() => { SFX.whoosh(); loadLevel(); }, 200);
+}
+document.getElementById('restart-confirm').addEventListener('click', function(e) {
+  if (e.target === this) closeRestart();
+});
+
+// ─── KEYBOARD SHORTCUTS ─────────────────────────────────────────────────────
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (document.getElementById('restart-confirm').classList.contains('show')) { closeRestart(); return; }
+  }
+  if (e.key.toLowerCase() === 'r' && document.getElementById('game-screen').classList.contains('active')) {
+    askRestart(); return;
+  }
+  if (document.getElementById('game-screen').classList.contains('active') && !state.answered) {
+    const map = { 'a': 0, 'b': 1, 'c': 2, 'd': 3, '1': 0, '2': 1, '3': 2, '4': 3 };
+    const idx = map[e.key.toLowerCase()];
+    if (idx !== undefined) { SFX.click(); answer(idx); }
+  }
+  if (e.key === 'Enter') {
+    const nextBtn = document.querySelector('#next-area .next-btn');
+    if (nextBtn) { SFX.click(); nextBtn.click(); }
+  }
+});
+
+// ══════════════════════════════════════════════════════════
+//  AUDIO ENGINE (Web Audio API – zero dipendenze)
+// ══════════════════════════════════════════════════════════
+let audioCtx = null;
+let muted = false;
+
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function toggleMute() {
+  muted = !muted;
+  BGM.setMuted(muted);
+  document.getElementById('mute-btn').textContent = muted ? '🔇 OFF' : '🔊 ON';
+  document.getElementById('mute-btn').style.color       = muted ? '#555' : '';
+  document.getElementById('mute-btn').style.borderColor = muted ? '#333' : '';
+}
+
+function playTone(freq, type, dur, vol=0.25, startDelay=0, detune=0) {
+  if (muted) return;
+  try {
+    const ctx = getAudioCtx();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = type; o.frequency.value = freq; o.detune.value = detune;
+    const t = ctx.currentTime + startDelay;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.start(t); o.stop(t + dur + 0.02);
+  } catch(e) {}
+}
+
+const SFX = {
+  click()    { playTone(440,'square',0.08,0.18); playTone(660,'square',0.06,0.10,0.04); },
+  tick()     { playTone(220,'square',0.07,0.12); },
+  danger()   { playTone(880,'square',0.10,0.20); playTone(660,'square',0.08,0.12,0.05); },
+  correct()  { [523,659,784,1047].forEach((f,i) => playTone(f,'sine',0.18,0.22,i*0.07)); },
+  wrong()    { playTone(200,'sawtooth',0.12,0.3); playTone(150,'sawtooth',0.18,0.18,0.10); playTone(100,'sawtooth',0.22,0.25,0.20); },
+  combo(n)   { const f=[523,659,784,1047,1319]; for(let i=0;i<Math.min(n,5);i++) playTone(f[i],'triangle',0.14,0.18,i*0.055); },
+  timeup()   { [200,150,100,200,150].forEach((f,i) => playTone(f,'sawtooth',0.10,0.28,i*0.08)); },
+  levelComplete() { const m=[523,523,523,415,523,622,698]; m.forEach((f,i)=>playTone(f,'sine',0.25,0.28,i*0.12)); m.forEach((f,i)=>playTone(f*2,'triangle',0.15,0.10,i*0.12+0.06)); },
+  gameOver() { [330,330,330,262,392,330,262,392,330].forEach((f,i)=>playTone(f,'sawtooth',0.22,0.20,i*0.16)); },
+  victory()  { const v=[523,659,784,1047,784,1047,1319,1047,784,659,523]; v.forEach((f,i)=>playTone(f,'sine',0.28,0.30,i*0.10)); v.forEach((f,i)=>playTone(f,'square',0.08,0.10,i*0.10+0.03)); },
+  restart()  { [800,600,400,200].forEach((f,i)=>playTone(f,'sawtooth',0.10,0.25,i*0.05)); },
+  boss()     { [200,250,300,250,200,150].forEach((f,i)=>playTone(f,'square',0.15,0.25,i*0.08)); },
+  whoosh() {
+    try {
+      if (muted) return;
+      const ctx = getAudioCtx();
+      const buf = ctx.createBuffer(1,ctx.sampleRate*0.18,ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,2);
+      const s = ctx.createBufferSource(); s.buffer = buf;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.15,ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.18);
+      const f = ctx.createBiquadFilter(); f.type='bandpass'; f.frequency.value=1200;
+      s.connect(f); f.connect(g); g.connect(ctx.destination);
+      s.start(); s.stop(ctx.currentTime+0.20);
+    } catch(e) {}
+  }
+};
+
+// ══════════════════════════════════════════════════════════
+//  BACKGROUND MUSIC ENGINE
+// ══════════════════════════════════════════════════════════
+const BGM = (() => {
+  let masterGain = null;
+  let isPlaying = false;
+  let scheduleTimer = null;
+  let nextBeat = 0;
+  let beatIdx = 0;
+  let currentTheme = 'menu';
+
+  const THEMES = {
+    menu: {
+      bpm: 130,
+      melody: [
+        [523,0],[659,0],[784,0],[1047,0], [880,0],[784,0],[659,0],[523,0],
+        [587,0],[740,0],[880,0],[1109,0], [987,0],[880,0],[740,0],[587,0],
+        [523,0],[659,0],[784,0],[1047,0], [880,0],[784,0],[659,0],[523,0],
+        [440,0],[587,0],[699,0],[880,0],  [784,0],[699,0],[587,0],[440,0],
+      ],
+      bass: [
+        [131,0],[0,0],[131,0],[0,0], [131,0],[0,0],[196,0],[0,0],
+        [147,0],[0,0],[147,0],[0,0], [147,0],[0,0],[220,0],[0,0],
+        [131,0],[0,0],[131,0],[0,0], [131,0],[0,0],[196,0],[0,0],
+        [110,0],[0,0],[110,0],[0,0], [110,0],[0,0],[165,0],[0,0],
+      ],
+    },
+    game: {
+      bpm: 148,
+      melody: [
+        [659,0],[0,0],[784,0],[0,0], [880,0],[0,0],[1047,0],[880,0],
+        [784,0],[0,0],[659,0],[0,0], [587,0],[0,0],[523,0],[587,0],
+        [659,0],[0,0],[784,0],[0,0], [880,0],[0,0],[1047,0],[880,0],
+        [987,0],[880,0],[784,0],[0,0],[699,0],[0,0],[659,0],[0,0],
+        [523,0],[659,0],[784,0],[0,0],[880,0],[784,0],[699,0],[0,0],
+        [659,0],[0,0],[587,0],[0,0], [523,0],[0,0],[494,0],[0,0],
+        [523,0],[659,0],[784,0],[0,0],[880,0],[784,0],[699,0],[0,0],
+        [659,0],[784,0],[880,0],[0,0],[987,0],[0,0],[1047,0],[0,0],
+      ],
+      bass: [
+        [131,0],[0,0],[196,0],[0,0], [131,0],[0,0],[196,0],[0,0],
+        [147,0],[0,0],[220,0],[0,0], [147,0],[0,0],[220,0],[0,0],
+        [131,0],[0,0],[196,0],[0,0], [131,0],[0,0],[196,0],[0,0],
+        [165,0],[0,0],[247,0],[0,0], [165,0],[0,0],[247,0],[0,0],
+        [131,0],[0,0],[196,0],[0,0], [131,0],[0,0],[196,0],[0,0],
+        [123,0],[0,0],[185,0],[0,0], [123,0],[0,0],[185,0],[0,0],
+        [131,0],[0,0],[196,0],[0,0], [131,0],[0,0],[196,0],[0,0],
+        [165,0],[0,0],[247,0],[0,0], [165,0],[0,0],[247,0],[0,0],
+      ],
+    },
+    boss: {
+      bpm: 170,
+      melody: [
+        [220,0],[0,0],[277,0],[294,0], [330,0],[0,0],[415,0],[0,0],
+        [440,0],[415,0],[370,0],[0,0], [330,0],[0,0],[294,0],[0,0],
+        [220,0],[0,0],[277,0],[294,0], [330,0],[0,0],[415,0],[440,0],
+        [494,0],[440,0],[415,0],[0,0], [370,0],[330,0],[294,0],[0,0],
+        [220,0],[330,0],[440,0],[0,0], [494,0],[440,0],[330,0],[0,0],
+        [220,0],[0,0],[277,0],[330,0], [370,0],[330,0],[277,0],[0,0],
+        [220,0],[330,0],[440,0],[0,0], [494,0],[440,0],[330,0],[220,0],
+        [165,0],[0,0],[247,0],[0,0],  [220,0],[0,0],[0,0],[0,0],
+      ],
+      bass: [
+        [55,0],[0,0],[55,0],[0,0], [82,0],[0,0],[55,0],[0,0],
+        [55,0],[0,0],[55,0],[0,0], [82,0],[0,0],[55,0],[0,0],
+        [55,0],[0,0],[55,0],[0,0], [82,0],[0,0],[55,0],[0,0],
+        [55,0],[0,0],[73,0],[0,0], [82,0],[0,0],[55,0],[0,0],
+        [55,0],[0,0],[55,0],[0,0], [82,0],[0,0],[55,0],[0,0],
+        [55,0],[0,0],[55,0],[0,0], [73,0],[0,0],[55,0],[0,0],
+        [55,0],[0,0],[55,0],[0,0], [82,0],[0,0],[55,0],[0,0],
+        [41,0],[0,0],[41,0],[0,0], [55,0],[0,0],[0,0],[0,0],
+      ],
+    },
+  };
+
+  function note(freq, type, startTime, duration, vol, detune=0) {
+    if (!freq || muted) return;
+    try {
+      const c = getAudioCtx();
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.connect(g); g.connect(masterGain);
+      o.type = type; o.frequency.value = freq; o.detune.value = detune;
+      g.gain.setValueAtTime(0, startTime);
+      g.gain.linearRampToValueAtTime(vol, startTime + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.001, startTime + duration * 0.85);
+      o.start(startTime); o.stop(startTime + duration);
+    } catch(e) {}
+  }
+
+  function hihat(t, dur) {
+    try {
+      const c = getAudioCtx();
+      const buf = c.createBuffer(1, Math.ceil(c.sampleRate*dur), c.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i=0;i<d.length;i++) d[i] = (Math.random()*2-1);
+      const s = c.createBufferSource(); s.buffer = buf;
+      const flt = c.createBiquadFilter(); flt.type='highpass'; flt.frequency.value=8000;
+      const g = c.createGain(); g.gain.setValueAtTime(0.04,t); g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+      s.connect(flt); flt.connect(g); g.connect(masterGain);
+      s.start(t); s.stop(t+dur+0.005);
+    } catch(e) {}
+  }
+
+  function scheduleBeat() {
+    if (!isPlaying) return;
+    const theme = THEMES[currentTheme];
+    const bps = theme.bpm / 60;
+    const beatDur = 1 / bps;
+    const lookahead = 0.12;
+
+    while (nextBeat < getAudioCtx().currentTime + lookahead) {
+      const mel = theme.melody;
+      const bas = theme.bass;
+      const idx = beatIdx % mel.length;
+      const mFreq = mel[idx][0];
+      const bFreq = bas[idx][0];
+      note(mFreq, 'square', nextBeat, beatDur * 0.55, 0.06);
+      note(mFreq, 'triangle', nextBeat, beatDur * 0.7, 0.04, 5);
+      note(bFreq, 'sawtooth', nextBeat, beatDur * 0.4, 0.08);
+      if (!muted && idx % 2 === 0) hihat(nextBeat, 0.022);
+      nextBeat += beatDur;
+      beatIdx++;
+    }
+    scheduleTimer = setTimeout(scheduleBeat, 40);
+  }
+
+  function start(theme='menu') {
+    if (muted) return;
+    currentTheme = theme;
+    stop();
+    try {
+      const c = getAudioCtx();
+      if (!masterGain || masterGain.context !== c) {
+        masterGain = c.createGain();
+        masterGain.gain.value = 0.38;
+        masterGain.connect(c.destination);
+      }
+      isPlaying = true;
+      beatIdx = 0;
+      nextBeat = c.currentTime + 0.08;
+      scheduleBeat();
+    } catch(e) {}
+  }
+
+  function stop() {
+    isPlaying = false;
+    clearTimeout(scheduleTimer);
+  }
+
+  function setMuted(m) {
+    if (m) { stop(); if (masterGain) masterGain.gain.value = 0; }
+    else   { if (masterGain) masterGain.gain.value = 0.38; start(currentTheme); }
+  }
+
+  return { start, stop, setMuted };
+})();
+
+// Init
+showScreen('title-screen');
+</script>
+</body>
+</html>
